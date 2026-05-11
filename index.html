@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulatore Piano Inclinato - Forze</title>
+    <style>
+        body { font-family: sans-serif; display: flex; flex-direction: column; align-items: center; background: #f0f2f5; margin: 0; padding: 20px; }
+        canvas { background: white; border: 1px solid #ccc; box-shadow: 0 4px 6px rgba(0,0,0,0.1); cursor: crosshair; }
+        .controls { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 20px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px; width: 800px; }
+        .control-group { display: flex; flex-direction: column; }
+        label { font-weight: bold; margin-bottom: 5px; font-size: 0.9em; }
+        .legend { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 10px; font-size: 0.85em; width: 800px; background: #fff; padding: 15px; border-radius: 8px; }
+        .legend-item { display: flex; align-items: center; }
+        .color-box { width: 15px; height: 15px; margin-right: 8px; border-radius: 2px; }
+    </style>
+</head>
+<body>
+
+    <h2>Simulazione Dinamica: Forze sul Piano Inclinato</h2>
+
+    <div class="controls">
+        <div class="control-group">
+            <label>Massa dell'oggetto (kg): <span id="mVal">5</span></label>
+            <input type="range" id="mass" min="1" max="20" step="0.5" value="5">
+        </div>
+        <div class="control-group">
+            <label>Inclinazione Piano (°): <span id="aVal">30</span></label>
+            <input type="range" id="angle" min="0" max="80" step="1" value="30">
+        </div>
+        <div class="control-group" style="grid-column: span 2;">
+            <p style="margin: 0; font-size: 0.85em; color: #666;">Trascina l'oggetto sul piano con il mouse per spostarlo.</p>
+        </div>
+    </div>
+
+    <canvas id="simCanvas" width="800" height="500"></canvas>
+
+    <div class="legend">
+        <div class="legend-item"><div class="color-box" style="background: red;"></div> Forza Peso (P)</div>
+        <div class="legend-item"><div class="color-box" style="background: blue;"></div> Comp. Perpendicolare (P⊥)</div>
+        <div class="legend-item"><div class="color-box" style="background: green;"></div> Comp. Parallela (P||)</div>
+        <div class="legend-item"><div class="color-box" style="background: orange;"></div> Forza Vincolare (N)</div>
+        <div class="legend-item"><div class="color-box" style="background: purple;"></div> Forza Equilibrante (Fe)</div>
+        <div class="legend-item"><div class="color-box" style="background: #999; height: 2px;"></div> Sistema di Riferimento (x, y)</div>
+    </div>
+
+<script>
+    const canvas = document.getElementById('simCanvas');
+    const ctx = canvas.getContext('2d');
+    const massInput = document.getElementById('mass');
+    const angleInput = document.getElementById('angle');
+    
+    // Costanti fisiche e stato
+    const g = 9.81;
+    let objDist = 200; // Distanza dalla cima del piano
+    let isDragging = false;
+
+    // Colori
+    const colors = {
+        peso: 'red',
+        perp: 'blue',
+        para: 'green',
+        vincolare: 'orange',
+        equilibrante: 'purple',
+        assi: '#aaa'
+    };
+
+    function drawVector(x, y, dx, dy, color, label, value) {
+        if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+        
+        const headlen = 10;
+        const angle = Math.atan2(dy, dx);
+        
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = 3;
+
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + dx, y + dy);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(x + dx, y + dy);
+        ctx.lineTo(x + dx - headlen * Math.cos(angle - Math.PI / 6), y + dy - headlen * Math.sin(angle - Math.PI / 6));
+        ctx.lineTo(x + dx - headlen * Math.cos(angle + Math.PI / 6), y + dy - headlen * Math.sin(angle + Math.PI / 6));
+        ctx.fill();
+
+        ctx.font = "bold 12px Arial";
+        ctx.fillText(`${label}: ${value} N`, x + dx + 5, y + dy + 5);
+    }
+
+    function update() {
+        const m = parseFloat(massInput.value);
+        const deg = parseFloat(angleInput.value);
+        const rad = deg * (Math.PI / 180);
+        
+        document.getElementById('mVal').innerText = m;
+        document.getElementById('aVal').innerText = deg;
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Disegno Piano
+        const startX = 100;
+        const startY = 400;
+        const length = 600;
+        const endX = startX + length * Math.cos(rad);
+        const endY = startY - length * Math.sin(rad);
+
+        ctx.strokeStyle = "#333";
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(endX, startY); // Base
+        ctx.lineTo(endX, endY);   // Altezza
+        ctx.closePath();
+        ctx.stroke();
+        ctx.fillStyle = "#e0e0e0";
+        ctx.fill();
+
+        // Posizione Oggetto
+        const objX = startX + objDist * Math.cos(rad);
+        const objY = startY - objDist * Math.sin(rad);
+
+        // Calcoli Fisici
+        const P = m * g;
+        const Ppara = P * Math.sin(rad);
+        const Pperp = P * Math.cos(rad);
+
+        // Fattore di scala per i vettori (1kg * g = circa 10px per semplicità visiva)
+        const scale = 2;
+
+        ctx.save();
+        ctx.translate(objX, objY);
+        
+        // Sistema di riferimento ruotato
+        ctx.rotate(-rad);
+        ctx.strokeStyle = colors.assi;
+        ctx.setLineDash([5, 5]);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(-100, 0); ctx.lineTo(150, 0); // Asse x
+        ctx.moveTo(0, -100); ctx.lineTo(0, 150); // Asse y
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = colors.assi;
+        ctx.fillText("x", 140, -5);
+        ctx.fillText("y", 5, 140);
+        ctx.restore();
+
+        // Disegno Oggetto (rettangolo ruotato)
+        ctx.save();
+        ctx.translate(objX, objY);
+        ctx.rotate(-rad);
+        ctx.fillStyle = "#555";
+        ctx.fillRect(-25, -25, 50, 25);
+        ctx.restore();
+
+        // Rappresentazione Vettori
+        // 1. Forza Peso (sempre verticale)
+        drawVector(objX, objY - 12, 0, P * scale, colors.peso, "P", P.toFixed(1));
+
+        // 2. Componente Perpendicolare (P * cos)
+        const dxPerp = Pperp * Math.sin(rad) * scale;
+        const dyPerp = Pperp * Math.cos(rad) * scale;
+        drawVector(objX, objY - 12, dxPerp, dyPerp, colors.perp, "P⊥", Pperp.toFixed(1));
+
+        // 3. Componente Parallela (P * sin)
+        const dxPara = -Ppara * Math.cos(rad) * scale;
+        const dyPara = Ppara * Math.sin(rad) * scale;
+        drawVector(objX, objY - 12, dxPara, dyPara, colors.para, "P||", Ppara.toFixed(1));
+
+        // 4. Forza Vincolare (Opposta a Pperp)
+        drawVector(objX, objY - 12, -dxPerp, -dyPerp, colors.vincolare, "N", Pperp.toFixed(1));
+
+        // 5. Forza Equilibrante (Opposta a Ppara - necessaria per la stasi)
+        drawVector(objX, objY - 12, -dxPara, -dyPara, colors.equilibrante, "Fe", Ppara.toFixed(1));
+
+        requestAnimationFrame(update);
+    }
+
+    // Interazione Mouse
+    canvas.addEventListener('mousedown', (e) => { isDragging = true; });
+    window.addEventListener('mouseup', () => { isDragging = false; });
+    canvas.addEventListener('mousemove', (e) => {
+        if (isDragging) {
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const rad = parseFloat(angleInput.value) * (Math.PI / 180);
+            
+            // Calcolo proiezione della distanza sul piano inclinato
+            const dx = mouseX - 100;
+            objDist = Math.max(50, Math.min(550, dx / Math.cos(rad)));
+        }
+    });
+
+    update();
+</script>
+</body>
+</html>
